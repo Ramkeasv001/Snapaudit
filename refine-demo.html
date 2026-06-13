@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SnapAudit · Refinement Engine — Offline Test Bench</title>
+<style>
+  :root{
+    --bg:#0f2723; --panel:#143229; --panel2:#0c1f1b; --line:#1f4438;
+    --ink:#e9f3ee; --dim:#8fb3a6; --gold:#e0b34a; --green:#27d98b; --red:#ff7a6b;
+  }
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.55 "Segoe UI",system-ui,sans-serif;padding:22px}
+  h1{font-size:20px;margin:0 0 2px;letter-spacing:.4px}
+  h1 .sv{color:var(--gold)} h1 .ck{color:var(--green)}
+  .sub{color:var(--dim);font-size:12px;text-transform:uppercase;letter-spacing:1.5px;margin-bottom:20px}
+  .grid{display:grid;grid-template-columns:minmax(300px,420px) 1fr;gap:18px}
+  @media(max-width:860px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+  label{display:block;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:var(--dim);margin:12px 0 5px}
+  input,textarea,select{width:100%;background:var(--panel2);border:1px solid var(--line);
+    border-radius:8px;color:var(--ink);padding:10px 12px;font:inherit}
+  textarea{min-height:84px;resize:vertical}
+  input:focus,textarea:focus,select:focus{outline:2px solid var(--green);outline-offset:1px}
+  .btnrow{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+  button{border:0;border-radius:8px;padding:10px 16px;font:600 14px/1 inherit;cursor:pointer}
+  .primary{background:var(--green);color:#06241a}
+  .ghost{background:transparent;color:var(--gold);border:1px solid var(--gold)}
+  .ghost2{background:transparent;color:var(--dim);border:1px solid var(--line)}
+  .out{margin-top:0}
+  .block{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:13px 14px;margin-bottom:12px}
+  .block h3{margin:0 0 7px;font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:var(--gold)}
+  .block p{margin:0;font-size:14.5px}
+  .block.rec h3{color:var(--green)}
+  .legal-slot select{width:100%}
+  .sa-legal-dd{background:var(--panel2);color:var(--ink);border:1px solid var(--gold);
+    border-radius:8px;padding:10px 12px;font:inherit}
+  .empty{color:var(--dim);font-style:italic}
+  .meta{font-size:12px;color:var(--dim);margin-top:4px}
+  .meta b{color:var(--green);font-weight:600}
+  .samples{margin-top:14px;font-size:12.5px}
+  .samples a{color:var(--green);cursor:pointer;text-decoration:underline;display:block;margin:4px 0}
+  .picked{margin-top:10px;font-size:13px;color:var(--gold);min-height:18px}
+</style>
+</head>
+<body>
+  <h1><span class="sv">S</span><span class="ck">✓</span> SnapAudit — Refinement Engine</h1>
+  <div class="sub">Offline test bench · observation polishing · CAPA · trigger-word legal lookup</div>
+
+  <div class="grid">
+    <div class="card">
+      <label for="loc">Location</label>
+      <input id="loc" placeholder="e.g. Fabrication Shop, Bay 3">
+      <label for="obs">Raw field observation</label>
+      <textarea id="obs" placeholder="e.g. Fire extinguisher missing near welding bay, hot work going on without permit"></textarea>
+      <label for="sev">Severity</label>
+      <select id="sev">
+        <option>Critical</option><option selected>High</option><option>Medium</option><option>Low</option>
+      </select>
+      <div class="btnrow">
+        <button class="primary" id="go">✨ Refine</button>
+        <button class="ghost" id="rw">🔀 Re-word</button>
+        <button class="ghost2" id="clr">Clear</button>
+      </div>
+      <div class="samples">
+        <strong style="color:var(--dim)">Try a sample:</strong>
+        <a data-l="Cooling Tower west face" data-o="Scaffold erected without guardrails, two workers at 6 m not wearing harness">Scaffold / no harness</a>
+        <a data-l="Basement Pump Room" data-o="Damaged power cable lying in standing water near the DB panel">Cable in water</a>
+        <a data-l="Tank Farm T-201" data-o="Worker entering tank without gas test, no standby person at the manhole">Confined space entry</a>
+        <a data-l="Chemical Store" data-o="Chemical drums stored without labels, SDS not available, no bund around storage">Unlabelled chemicals</a>
+        <a data-l="Loading Dock" data-o="Forklift reversing in pedestrian aisle without banksman, driver without seatbelt">Forklift reversing</a>
+      </div>
+    </div>
+
+    <div class="card out" id="results">
+      <div class="empty">Refined output will appear here — observation, three-part recommendation and the matched legal references.</div>
+    </div>
+  </div>
+
+<script src="refinement-engine.js"></script>
+<script>
+  let variant = 0, last = null;
+  const $ = s => document.querySelector(s);
+
+  function run(bump){
+    const loc = $('#loc').value.trim(), obs = $('#obs').value.trim(), sev = $('#sev').value;
+    if(!obs){ $('#results').innerHTML = '<div class="empty">Enter an observation first.</div>'; return; }
+    const key = obs + '|' + loc;
+    variant = (last === key && bump) ? variant + 1 : (last === key ? variant : 0);
+    last = key;
+
+    const refined = SnapRefine.refine(obs, loc, { severity: sev, variant });
+    const rec = SnapRefine.recommend(obs, { severity: sev, location: loc, variant });
+    const lg = SnapRefine.legal(obs + ' ' + loc);
+
+    $('#results').innerHTML =
+      '<div class="block"><h3>Refined observation</h3><p id="rOut"></p>' +
+      '<div class="meta">Primary category: <b>' + (lg.primary || '—') + '</b> · voice #' + (variant+1) + '</div></div>' +
+      '<div class="block rec"><h3>Corrective action</h3><p id="cOut"></p></div>' +
+      '<div class="block rec"><h3>Preventive action</h3><p id="pOut"></p></div>' +
+      '<div class="block rec"><h3>Monitoring &amp; review</h3><p id="mOut"></p></div>' +
+      '<div class="block"><h3>⚖ Applicable legal references (trigger-word match)</h3>' +
+      '<div class="legal-slot" id="lSlot"></div><div class="picked" id="picked"></div></div>';
+
+    $('#rOut').textContent = refined;
+    $('#cOut').textContent = rec.corrective;
+    $('#pOut').textContent = rec.preventive;
+    $('#mOut').textContent = rec.monitoring;
+    SnapRefine.renderLegalDropdown($('#lSlot'), obs + ' ' + loc, {
+      onSelect: v => { $('#picked').textContent = v ? 'Applied to finding → ' + v : ''; }
+    });
+  }
+
+  $('#go').onclick = () => run(false);
+  $('#rw').onclick = () => run(true);
+  $('#clr').onclick = () => { $('#loc').value=''; $('#obs').value=''; $('#results').innerHTML='<div class="empty">Cleared.</div>'; variant=0; last=null; };
+  document.querySelectorAll('.samples a').forEach(a => a.onclick = () => {
+    $('#loc').value = a.dataset.l; $('#obs').value = a.dataset.o; run(false);
+  });
+</script>
+</body>
+</html>

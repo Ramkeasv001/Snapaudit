@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SnapAudit · Enrichment &amp; Export</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+<script src="vdb.js"></script>
+<script src="refinement-engine.js"></script>
+<style>
+:root{
+  --bg:#0c1f1b; --panel:#143229; --panel2:#0e241f; --line:#1f4438; --line2:#2a5547;
+  --ink:#e9f3ee; --dim:#8fb3a6; --mut:#5d8274;
+  --green:#27d98b; --gold:#e0b34a; --teal:#37b8a0;
+  --crit:#ff5d5d; --high:#ff9f43; --med:#ffd166; --low:#6fcf97;
+  --r:12px; --mono:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:radial-gradient(1200px 600px at 15% -10%,#16382f 0%,var(--bg) 55%);color:var(--ink);
+  font:14px/1.5 'Segoe UI',system-ui,sans-serif;min-height:100vh;padding:18px 20px 60px}
+::selection{background:var(--green);color:#06241a}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+.hd{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.hd h1{font-size:19px}.hd h1 .g{color:var(--gold)}.hd h1 .c{color:var(--green)}
+.hd .sub{font-size:10.5px;letter-spacing:2.2px;text-transform:uppercase;color:var(--dim)}
+.hd .spacer{flex:1}
+.btn{border:1px solid var(--line);border-radius:9px;padding:9px 14px;font:600 13px/1 'Segoe UI',system-ui,sans-serif;
+  cursor:pointer;background:var(--panel);color:var(--ink);transition:transform .15s,box-shadow .15s,border-color .15s}
+.btn:hover{transform:translateY(-1px);border-color:var(--line2);box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.btn.go{background:linear-gradient(135deg,var(--green),#1fae70);color:#06241a;border:0}
+.btn.gold{background:transparent;color:var(--gold);border-color:var(--gold)}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+.prog{height:3px;background:var(--line);border-radius:3px;overflow:hidden;margin:-6px 0 12px;opacity:0;transition:opacity .2s}
+.prog.show{opacity:1}
+.prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--gold),var(--green));transition:width .12s}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:linear-gradient(160deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:var(--r);
+  padding:12px 13px 10px;position:relative;overflow:hidden;opacity:0;transform:translateY(14px);
+  animation:rise .55s cubic-bezier(.2,.7,.3,1) forwards}
+.kpi::after{content:'';position:absolute;inset:auto 0 0 0;height:2px;background:var(--ac,var(--green))}
+.kpi .n{font:700 24px/1 var(--mono);color:var(--ac,var(--ink))}
+.kpi .l{font-size:9.5px;letter-spacing:1.7px;text-transform:uppercase;color:var(--dim);margin-top:5px}
+.kpi .pct{position:absolute;top:10px;right:11px;font:600 10px var(--mono);color:var(--mut)}
+.kpi.crit.alive{animation:rise .55s forwards,pulse 2.2s ease-in-out 1s infinite}
+@keyframes rise{to{opacity:1;transform:none}}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(255,93,93,0)}50%{box-shadow:0 0 0 5px rgba(255,93,93,.12),0 0 22px rgba(255,93,93,.18)}}
+.tabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+.tab{padding:9px 16px;border-radius:9px;border:1px solid var(--line);background:transparent;color:var(--dim);
+  font:600 13px/1 'Segoe UI',system-ui,sans-serif;cursor:pointer;display:flex;gap:7px;align-items:center;transition:all .2s}
+.tab .bd{background:var(--line);color:var(--ink);border-radius:9px;padding:2px 7px;font:700 10.5px var(--mono)}
+.tab.active{background:var(--panel);color:var(--ink);border-color:var(--line2)}
+.tab.active .bd{background:var(--green);color:#06241a}
+.panel{display:none}.panel.active{display:block;animation:fade .3s ease}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.dash{display:grid;grid-template-columns:repeat(12,1fr);gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;
+  opacity:0;transform:translateY(16px);transition:opacity .5s,transform .5s cubic-bezier(.2,.7,.3,1)}
+.card.in{opacity:1;transform:none}
+.card h3{font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:var(--gold);margin-bottom:2px}
+.card .cap{font-size:11px;color:var(--mut);margin-bottom:10px}
+.c4{grid-column:span 4}.c6{grid-column:span 6}.c12{grid-column:span 12}
+@media(max-width:1100px){.c4{grid-column:span 6}}
+@media(max-width:760px){.c4,.c6{grid-column:span 12}}
+.ch{position:relative;height:225px}
+.gauge-wrap{position:relative}
+.gauge-num{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
+.gauge-num b{font:700 30px var(--mono);color:var(--green)}
+.gauge-num span{font-size:10px;letter-spacing:1.5px;color:var(--mut);text-transform:uppercase}
+.mx{display:grid;grid-template-columns:auto repeat(5,1fr);gap:5px;margin-top:4px}
+.mx .ax{display:flex;align-items:center;justify-content:center;font:600 10px var(--mono);color:var(--mut)}
+.mx .cell{aspect-ratio:1.6;border-radius:7px;display:flex;align-items:center;justify-content:center;
+  font:700 13px var(--mono);color:#06241a;transition:transform .15s}
+.mx .cell:hover{transform:scale(1.07)}
+.mx .cell.zero{opacity:.28;font-size:0}
+.tools{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.tools input[type=text],.tools select{background:var(--panel2);border:1px solid var(--line);color:var(--ink);
+  border-radius:8px;padding:8px 11px;font:13px 'Segoe UI',system-ui,sans-serif}
+.tools input[type=text]{min-width:200px;flex:1;max-width:340px}
+.tools input:focus,.tools select:focus{outline:2px solid var(--green);outline-offset:1px}
+.cnt{font:600 11px var(--mono);color:var(--mut);margin-left:auto}
+.twrap{overflow:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--panel2);max-height:66vh}
+table{border-collapse:collapse;width:100%;min-width:1280px}
+th{position:sticky;top:0;background:var(--panel);color:var(--dim);font:600 10.5px/1.3 'Segoe UI',system-ui,sans-serif;
+  letter-spacing:1px;text-transform:uppercase;text-align:left;padding:10px 9px;border-bottom:1px solid var(--line);white-space:nowrap;z-index:3}
+td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top;font-size:12.5px}
+tbody tr:hover{background:rgba(39,217,139,.045)}
+td input[type=text],td select,td textarea{width:100%;background:transparent;border:1px solid transparent;color:var(--ink);
+  border-radius:6px;padding:5px 6px;font:12.3px/1.45 'Segoe UI',system-ui,sans-serif;transition:border-color .15s,background .15s}
+td textarea{min-height:46px;resize:vertical}
+td input:hover,td select:hover,td textarea:hover{border-color:var(--line2)}
+td input:focus,td select:focus,td textarea:focus{outline:0;border-color:var(--green);background:var(--panel)}
+.lbl{font-size:9px;letter-spacing:1.4px;text-transform:uppercase;color:var(--mut);margin:6px 0 2px}
+.lbl.i{color:var(--crit)}.lbl.c{color:var(--gold)}.lbl.p{color:var(--green)}
+select.sv-Critical{color:var(--crit);font-weight:700}select.sv-High{color:var(--high);font-weight:700}
+select.sv-Medium{color:var(--med);font-weight:600}select.sv-Low{color:var(--low)}
+select.st-Open{color:var(--high)}select.st-InProgress{color:#4fc3f7}select.st-Resolved{color:var(--green)}
+.reroll{border:1px solid var(--line2);background:transparent;color:var(--teal);border-radius:7px;
+  padding:4px 9px;font:600 11px 'Segoe UI',system-ui,sans-serif;cursor:pointer;margin-top:5px}
+.reroll:hover{color:var(--green);border-color:var(--green)}
+.stdchip{display:inline-block;margin-top:5px;font:600 10px var(--mono);background:rgba(224,179,74,.12);
+  color:var(--gold);border:1px solid rgba(224,179,74,.4);border-radius:7px;padding:3px 8px;cursor:pointer}
+.stdchip:hover{background:rgba(224,179,74,.22)}
+.legal-dd{width:100%;margin-bottom:4px;font-size:10px;background:var(--panel2);color:var(--ink);
+  border:1px solid rgba(224,179,74,.5);border-radius:7px;padding:6px}
+.thumb{width:46px;height:34px;object-fit:cover;border-radius:6px;cursor:pointer;border:1px solid var(--line2)}
+.ph-add{width:46px;height:34px;border-radius:6px;border:1px dashed var(--line2);display:flex;align-items:center;
+  justify-content:center;color:var(--mut);cursor:pointer}
+.rowbtn{border:0;background:transparent;color:var(--mut);cursor:pointer;font-size:14px;padding:4px;border-radius:6px}
+.rowbtn:hover{color:var(--crit);background:rgba(255,93,93,.12)}
+.empty{padding:60px 20px;text-align:center;color:var(--dim)}
+.empty .ic{font-size:40px;margin-bottom:10px}
+.kb-tools{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:12px}
+.kb-tools input{flex:1;min-width:240px;background:var(--panel2);border:1px solid var(--line);color:var(--ink);
+  border-radius:9px;padding:11px 14px;font:14px 'Segoe UI',system-ui,sans-serif}
+.kb-tools input:focus{outline:2px solid var(--green)}
+.kb-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.kchip{font:600 11px/1 'Segoe UI',system-ui,sans-serif;padding:6px 11px;border-radius:99px;border:1px solid var(--line);
+  color:var(--dim);cursor:pointer;background:transparent;transition:all .15s}
+.kchip:hover,.kchip.on{color:var(--green);border-color:var(--green)}
+.kb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
+.std{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:15px 16px;
+  opacity:0;transform:translateY(14px);animation:rise .45s forwards}
+.std .code{font:700 13px var(--mono);color:var(--gold)}
+.std .ttl{font-size:13px;font-weight:600;margin:3px 0 7px}
+.std .req{font-size:12px;color:var(--dim);margin-bottom:8px}
+.std .parts{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px}
+.std .part{font:600 10px var(--mono);background:rgba(39,217,139,.1);color:var(--green);
+  border:1px solid rgba(39,217,139,.35);border-radius:6px;padding:3px 7px}
+.std .meta{font-size:10.5px;color:var(--mut)}
+.std .score{float:right;font:600 10px var(--mono);color:var(--teal)}
+.std details{margin-top:8px;font-size:11.5px}
+.std summary{cursor:pointer;color:var(--teal);font-weight:600;font-size:11px;letter-spacing:.7px}
+.std details p{margin:5px 0 0;color:var(--dim)}
+.std details b{color:var(--ink)}
+.lb{position:fixed;inset:0;background:rgba(5,15,12,.9);display:none;align-items:center;justify-content:center;z-index:60}
+.lb.show{display:flex;animation:fade .2s}.lb img{max-width:92vw;max-height:90vh;border-radius:10px}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(70px);background:var(--panel);
+  border:1px solid var(--line2);color:var(--ink);padding:11px 20px;border-radius:10px;font-size:13px;
+  transition:transform .3s cubic-bezier(.2,.7,.3,1);z-index:70;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.toast.show{transform:translateX(-50%) translateY(0)}
+.toast.ok{border-color:var(--green)}.toast.warn{border-color:var(--high)}
+.menu{position:relative}
+.menu .dd{position:absolute;right:0;top:calc(100% + 6px);background:var(--panel);border:1px solid var(--line2);
+  border-radius:10px;min-width:230px;display:none;z-index:40;overflow:hidden;box-shadow:0 12px 36px rgba(0,0,0,.5)}
+.menu .dd.show{display:block;animation:fade .15s}
+.menu .dd button{display:block;width:100%;text-align:left;background:none;border:0;color:var(--ink);
+  padding:10px 14px;font:13px 'Segoe UI',system-ui,sans-serif;cursor:pointer}
+.menu .dd button:hover{background:var(--panel2)}
+.menu .dd .hint{padding:7px 14px 9px;font-size:10px;letter-spacing:1.2px;text-transform:uppercase;color:var(--mut)}
+</style>
+</head>
+<body>
+
+<div class="hd">
+  <h1><span class="g">S</span><span class="c">✓</span> Enrichment &amp; Export</h1>
+  <div class="sub">Stage 3 · Refinement · Standards · Reporting</div>
+  <div class="spacer"></div>
+  <button class="btn gold" id="btnPolish" onclick="polishAll()">✨ Polish All</button>
+  <button class="btn" onclick="rewordAll()">🔀 Re-word All</button>
+  <button class="btn" onclick="addRow()">＋ Add Row</button>
+  <div class="menu" id="mExport">
+    <button class="btn go" onclick="toggleMenu('mExport')">📤 Export ▾</button>
+    <div class="dd">
+      <div class="hint">Deliverables</div>
+      <button onclick="exportPDF()">Full PDF Report</button>
+      <button onclick="exportPPT()">PowerPoint (.pptx)</button>
+      <button onclick="exportExcel()">Excel — Full Enriched (.xlsx)</button>
+      <button onclick="exportJSON()">JSON Backup</button>
+    </div>
+  </div>
+</div>
+<div class="prog" id="prog"><i></i></div>
+
+<div class="kpis" id="kpis"></div>
+
+<div class="tabs">
+  <button class="tab active" data-tab="dashboard" onclick="switchTab('dashboard')">📊 Dashboard <span class="bd" id="dashBadge">0</span></button>
+  <button class="tab" data-tab="table" onclick="switchTab('table')">📋 Enrichment <span class="bd" id="tblBadge">0</span></button>
+  <button class="tab" data-tab="kb" onclick="switchTab('kb')">⚖ Standards <span class="bd" id="kbBadge">0</span></button>
+</div>
+
+<div class="panel active" id="panel-dashboard">
+  <div class="dash" id="dashGrid">
+    <div class="card c4"><h3>Severity Mix</h3><div class="cap">Distribution of all findings</div><div class="ch"><canvas id="chSev"></canvas></div></div>
+    <div class="card c4"><h3>Closure</h3><div class="cap">Resolved share of findings</div>
+      <div class="ch gauge-wrap"><canvas id="chGauge"></canvas><div class="gauge-num"><b id="gPct">0%</b><span>resolved</span></div></div></div>
+    <div class="card c4"><h3>Risk Matrix</h3><div class="cap">Likelihood × Consequence</div><div class="mx" id="mxGrid"></div></div>
+    <div class="card c6"><h3>HSE Parameter Radar</h3><div class="cap">Coverage across parameters</div><div class="ch"><canvas id="chRadar"></canvas></div></div>
+    <div class="card c6"><h3>Severity by Parameter</h3><div class="cap">Stacked severity per parameter</div><div class="ch"><canvas id="chStack"></canvas></div></div>
+    <div class="card c4"><h3>Top Locations</h3><div class="cap">Where findings concentrate</div><div class="ch"><canvas id="chLoc"></canvas></div></div>
+    <div class="card c4"><h3>Findings Over Time</h3><div class="cap">Cumulative by capture date</div><div class="ch"><canvas id="chTime"></canvas></div></div>
+    <div class="card c4"><h3>Responsible Workload</h3><div class="cap">Open findings per person</div><div class="ch"><canvas id="chWork"></canvas></div></div>
+  </div>
+</div>
+
+<div class="panel" id="panel-table">
+  <div class="tools">
+    <input type="text" id="q" placeholder="🔎 Search…" oninput="renderTable()">
+    <select id="fSev" onchange="renderTable()"><option value="">All severities</option><option>Critical</option><option>High</option><option>Medium</option><option>Low</option></select>
+    <select id="fSt" onchange="renderTable()"><option value="">All statuses</option><option>Open</option><option>In Progress</option><option>Resolved</option></select>
+    <span class="cnt" id="cnt"></span>
+  </div>
+  <div class="twrap" id="twrap"></div>
+</div>
+
+<div class="panel" id="panel-kb">
+  <div class="kb-tools">
+    <input type="text" id="kbq" placeholder="Search the standards knowledge base — e.g. “scaffold inspection”, “fire extinguisher”, “confined space entry”…" oninput="renderKB()">
+  </div>
+  <div class="kb-chips" id="kbChips"></div>
+  <div class="kb-grid" id="kbGrid"></div>
+</div>
+
+<div class="lb" id="lb" onclick="this.classList.remove('show')"><img id="lbImg" alt=""></div>
+<div class="toast" id="toast"></div>
+<input type="file" id="fPhoto" accept="image/*" onchange="photoPicked(this)">
+
+<script>
+'use strict';
+const STORE='snapaudit_s3_v1';
+let rows=[],meta={},seed=1,photoIdx=-1,kbCat='';
+const charts={},LEGAL_OPTS={};
+const PARAMS=['Electrical Safety','Fire Protection','Mechanical Integrity','Civil & Structural','Housekeeping & Order',
+ 'PPE Compliance','Environmental Control','Chemical & Hazmat Management','Ergonomics & Manual Handling',
+ 'Emergency Preparedness','Working at Height','Permit to Work','Confined Space','HSE Management System',
+ 'Contractor Safety','Road & Traffic Safety'];
+
+function persist(){try{localStorage.setItem(STORE,JSON.stringify({rows,meta,seed}))}catch{}}
+function load(){try{const d=JSON.parse(localStorage.getItem(STORE)||'null');
+  if(d){rows=d.rows||[];meta=d.meta||{};seed=d.seed||1}}catch{}}
+let tt;function toast(m,t){const e=document.getElementById('toast');e.textContent=m;
+  e.className='toast show'+(t?' '+t:'');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('show'),2600)}
+function esc(s){return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+function toggleMenu(id){document.getElementById(id).querySelector('.dd').classList.toggle('show')}
+document.addEventListener('click',e=>{if(!e.target.closest('.menu'))document.querySelectorAll('.menu .dd').forEach(d=>d.classList.remove('show'))});
+function switchTab(n){document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===n));
+  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id==='panel-'+n));
+  if(n==='dashboard')renderDashboard();if(n==='kb')renderKB()}
+
+/* ══ Enrichment via SnapRefine v2 (VDB-grounded) ══ */
+function classify(obs){const p=SnapRefine.legal(obs||'').primary;return p||'HSE Management System'}
+function enrichRow(i){
+  const r=rows[i];if(!r.observation)return;
+  if(!r.parameter)r.parameter=classify(r.observation);
+  const variant=((seed+(r._v||0))*100+(i%100))>>>0;
+  r.refined=SnapRefine.refine(r.observation,r.location,{severity:r.severity||'Medium',variant});
+  const rec=SnapRefine.recommendV2(r.observation,
+    {severity:r.severity||'Medium',location:r.location,variant,standardRef:r.chosenStd||''});
+  r.immediate=rec.immediate;r.corrective=rec.corrective;r.preventive=rec.preventive;
+  r.recommendation='Immediate action: '+rec.immediate+'\nCorrective action: '+rec.corrective+'\nPreventive action: '+rec.preventive;
+  r._std=rec.standard?rec.standard.code:'';
+  // legal field: if the user chose a governing standard, lead with it; else the matched set
+  if(r.chosenStd){r.legal=r.chosenStd}
+  else{const lg=SnapRefine.legal((r.observation||'')+' '+(r.location||''));
+    let refs=(lg.groups[r.parameter]||lg.flat).map(h=>h.reference);
+    refs=[...new Set(refs)].slice(0,3);
+    r.legal=refs.length?refs.join('; '):(SnapRefine.DEFAULTS[r.parameter]||'')}
+  r._edited=false;
+}
+async function polishAll(){
+  if(!rows.length){toast('No findings to polish.','warn');return}
+  SnapRefine.resetVariety();
+  const bar=document.getElementById('prog'),fill=bar.querySelector('i'),btn=document.getElementById('btnPolish');
+  bar.classList.add('show');btn.disabled=true;
+  for(let i=0;i<rows.length;i++){enrichRow(i);fill.style.width=((i+1)/rows.length*100)+'%';
+    if(i%6===5)await new Promise(r=>setTimeout(r,0))}
+  await new Promise(r=>setTimeout(r,250));
+  bar.classList.remove('show');fill.style.width='0';btn.disabled=false;
+  persist();renderTable();renderKPIs();
+  toast(`Polished ${rows.length} finding${rows.length!==1?'s':''} — observation, I/C/P actions and legal set.`,'ok');
+}
+function rewordAll(){if(!rows.length){toast('Nothing to re-word.','warn');return}
+  seed++;SnapRefine.resetVariety();rows.forEach((r,i)=>{if(r.refined)enrichRow(i)});
+  persist();renderTable();toast('All wording re-varied — same facts, new voice.')}
+function rewordOne(i){rows[i]._v=(rows[i]._v||0)+1;enrichRow(i);persist();renderTable()}
+
+/* ══ KPIs ══ */
+function countUp(el,to){const t0=performance.now();
+  function f(t){const p=Math.min(1,(t-t0)/700),e=1-Math.pow(1-p,3);
+    el.textContent=Math.round(to*e);if(p<1)requestAnimationFrame(f)}requestAnimationFrame(f)}
+function renderKPIs(){
+  const n=rows.length,c=s=>rows.filter(r=>r.severity===s).length,st=s=>rows.filter(r=>(r.status||'Open')===s).length,
+    ph=rows.filter(r=>r.photos&&r.photos.length).length;
+  const items=[{l:'Total',v:n,ac:'var(--green)'},{l:'Critical',v:c('Critical'),ac:'var(--crit)',crit:1},
+   {l:'High',v:c('High'),ac:'var(--high)'},{l:'Medium',v:c('Medium'),ac:'var(--med)'},{l:'Low',v:c('Low'),ac:'var(--low)'},
+   {l:'Open',v:st('Open'),ac:'var(--high)'},{l:'Resolved',v:st('Resolved'),ac:'var(--green)'},{l:'With Photos',v:ph,ac:'var(--teal)'}];
+  const k=document.getElementById('kpis');k.innerHTML='';
+  items.forEach((it,i)=>{const d=document.createElement('div');
+    d.className='kpi'+(it.crit&&it.v>0?' crit alive':'');d.style.setProperty('--ac',it.ac);d.style.animationDelay=(i*55)+'ms';
+    d.innerHTML=`<div class="n">0</div><div class="l">${it.l}</div>`+(n&&it.l!=='Total'?`<div class="pct">${Math.round(it.v/n*100)}%</div>`:'');
+    k.appendChild(d);countUp(d.querySelector('.n'),it.v)});
+  document.getElementById('dashBadge').textContent=n;document.getElementById('tblBadge').textContent=n;
+  document.getElementById('kbBadge').textContent=(window.SNAPAUDIT_VDB?SNAPAUDIT_VDB.documentCount:0);
+}
+
+/* ══ Dashboard ══ */
+const GRID={color:'rgba(143,179,166,.12)'},TICK={color:'#8fb3a6',font:{size:10}};
+Chart.defaults.color='#8fb3a6';Chart.defaults.font.family="'Segoe UI',system-ui,sans-serif";
+function mk(id,cfg){if(charts[id])charts[id].destroy();charts[id]=new Chart(document.getElementById(id),cfg)}
+function counts(fn){const c={};rows.forEach(r=>{const k=fn(r)||'—';c[k]=(c[k]||0)+1});return c}
+const SEVC={Critical:'#ff5d5d',High:'#ff9f43',Medium:'#ffd166',Low:'#6fcf97'};
+function riskColorHex(s){return s>=17?'#ff5d5d':s>=10?'#ff9f43':s>=5?'#ffd166':'#6fcf97'}
+function renderDashboard(){
+  document.querySelectorAll('#dashGrid .card').forEach((c,i)=>{c.classList.remove('in');setTimeout(()=>c.classList.add('in'),60*i)});
+  const sev=counts(r=>r.severity);
+  mk('chSev',{type:'doughnut',data:{labels:Object.keys(sev),datasets:[{data:Object.values(sev),
+    backgroundColor:Object.keys(sev).map(k=>SEVC[k]||'#37b8a0'),borderColor:'#143229',borderWidth:3,hoverOffset:8}]},
+    options:{cutout:'62%',animation:{duration:900},plugins:{legend:{position:'bottom',labels:{boxWidth:10,padding:12}}}}});
+  const res=rows.filter(r=>r.status==='Resolved').length,pct=rows.length?Math.round(res/rows.length*100):0;
+  document.getElementById('gPct').textContent=pct+'%';
+  mk('chGauge',{type:'doughnut',data:{datasets:[{data:[pct,100-pct],backgroundColor:['#27d98b','#1f4438'],
+    borderWidth:0,circumference:270,rotation:225}]},
+    options:{cutout:'74%',animation:{duration:1100},plugins:{legend:{display:false},tooltip:{enabled:false}}}});
+  const pc={};PARAMS.forEach(p=>pc[p]=0);rows.forEach(r=>{if(pc[r.parameter]!==undefined)pc[r.parameter]++});
+  const act=PARAMS.filter(p=>pc[p]>0),rl=act.length>=3?act:PARAMS.slice(0,8);
+  mk('chRadar',{type:'radar',data:{labels:rl.map(p=>p.replace(' & ',' / ')),datasets:[{label:'Findings',
+    data:rl.map(p=>pc[p]),backgroundColor:'rgba(39,217,139,.18)',borderColor:'#27d98b',pointBackgroundColor:'#e0b34a',
+    pointRadius:3.5,borderWidth:2}]},options:{animation:{duration:1000},
+    scales:{r:{grid:GRID,angleLines:GRID,pointLabels:{color:'#8fb3a6',font:{size:9}},ticks:{display:false}}},
+    plugins:{legend:{display:false}}}});
+  const act2=act.length?act:['—'];
+  mk('chStack',{type:'bar',data:{labels:act2,datasets:['Critical','High','Medium','Low'].map(s=>({label:s,
+    data:act2.map(p=>rows.filter(r=>r.parameter===p&&r.severity===s).length),backgroundColor:SEVC[s],
+    borderRadius:4,barThickness:18,stack:'s'}))},options:{animation:{duration:900},
+    plugins:{legend:{position:'bottom',labels:{boxWidth:10}}},
+    scales:{x:{stacked:true,grid:{display:false},ticks:{...TICK,maxRotation:45,font:{size:8.5}}},
+            y:{stacked:true,grid:GRID,ticks:{...TICK,precision:0}}}}});
+  const loc=counts(r=>r.location);const lk=Object.keys(loc).sort((a,b)=>loc[b]-loc[a]).slice(0,7);
+  mk('chLoc',{type:'bar',data:{labels:lk,datasets:[{data:lk.map(k=>loc[k]),backgroundColor:'#e0b34a',borderRadius:6,barThickness:14}]},
+    options:{indexAxis:'y',animation:{delay:c=>c.dataIndex*70},plugins:{legend:{display:false}},
+    scales:{x:{grid:GRID,ticks:{...TICK,precision:0}},y:{grid:{display:false},ticks:TICK}}}});
+  const byDay={};rows.forEach(r=>{const d=(r.timestamp||'').slice(0,10)||'—';byDay[d]=(byDay[d]||0)+1});
+  const days=Object.keys(byDay).sort();let cum=0;
+  mk('chTime',{type:'line',data:{labels:days,datasets:[{data:days.map(d=>cum+=byDay[d]),borderColor:'#27d98b',
+    backgroundColor:'rgba(39,217,139,.13)',fill:true,tension:.35,pointRadius:3,pointBackgroundColor:'#27d98b'}]},
+    options:{animation:{duration:1000},plugins:{legend:{display:false}},
+    scales:{x:{grid:{display:false},ticks:TICK},y:{grid:GRID,ticks:{...TICK,precision:0}}}}});
+  const wk={};rows.filter(r=>r.status!=='Resolved'&&r.responsiblePerson).forEach(r=>wk[r.responsiblePerson]=(wk[r.responsiblePerson]||0)+1);
+  const wkk=Object.keys(wk).sort((a,b)=>wk[b]-wk[a]).slice(0,7);
+  mk('chWork',{type:'bar',data:{labels:wkk.length?wkk:['Unassigned'],datasets:[{data:wkk.length?wkk.map(k=>wk[k]):[rows.filter(r=>r.status!=='Resolved').length],
+    backgroundColor:'#37b8a0',borderRadius:6,barThickness:16}]},options:{indexAxis:'y',animation:{delay:c=>c.dataIndex*70},
+    plugins:{legend:{display:false}},scales:{x:{grid:GRID,ticks:{...TICK,precision:0}},y:{grid:{display:false},ticks:TICK}}}});
+  const g=document.getElementById('mxGrid');g.innerHTML='';
+  const cnt={};rows.forEach(r=>{const k=`${r.likelihood||3},${r.consequence||3}`;cnt[k]=(cnt[k]||0)+1});
+  for(let L=5;L>=1;L--){const ax=document.createElement('div');ax.className='ax';ax.textContent='L'+L;g.appendChild(ax);
+    for(let C=1;C<=5;C++){const n=cnt[`${L},${C}`]||0,cell=document.createElement('div');
+      cell.className='cell'+(n?'':' zero');cell.style.background=riskColorHex(L*C);cell.textContent=n||'·';
+      cell.title=`L${L} × C${C} = ${L*C} — ${n} finding(s)`;g.appendChild(cell)}}
+  g.appendChild(document.createElement('div'));
+  for(let C=1;C<=5;C++){const ax=document.createElement('div');ax.className='ax';ax.textContent='C'+C;g.appendChild(ax)}
+}
+
+/* ══ Governing-standard dropdown — pick the law that drives the recommendation ══ */
+function legalDD(gi,r){
+  const{options}=SnapRefine.standardsFor(r.observation,r.location);
+  const byCat={};options.forEach((o,idx)=>{(byCat[o.category]=byCat[o.category]||[]).push({...o,idx})});
+  LEGAL_OPTS[gi]=options.map(o=>o.reference);
+  let html='';
+  Object.keys(byCat).forEach(cat=>{html+=`<optgroup label="${esc(cat)}">`;
+    byCat[cat].forEach(o=>{const parts=o.parts&&o.parts.length>1?` [${o.parts.length} parts]`:'';
+      const sel=r.chosenStd===o.reference?' selected':'';
+      html+=`<option value="${o.idx}"${sel} title="${esc(o.requirement||'')}">${esc((o.keyword&&o.keyword!=='default'?'“'+o.keyword+'” → ':'')+o.reference+parts)}</option>`});
+    html+='</optgroup>'});
+  const def=SnapRefine.DEFAULTS[r.parameter];
+  if(def&&!LEGAL_OPTS[gi].includes(def)){LEGAL_OPTS[gi].push(def);
+    const sel=r.chosenStd===def?' selected':'';
+    html+=`<optgroup label="${esc(r.parameter||'Default')} — statutory default"><option value="${LEGAL_OPTS[gi].length-1}"${sel}>${esc(def)}</option></optgroup>`}
+  const n=options.length;
+  const head=r.chosenStd?'⚖ Governing law selected — change to redraft'
+    :(n?`⚖ ${n} law${n===1?'':'s'} match these triggers — pick one to draft from`:'⚖ No trigger matched — pick a default');
+  return `<select class="legal-dd" onchange="chooseStd(${gi},this)"><option value="">${head}</option>${html}</select>`;
+}
+/* User picks the governing law → redraft I/C/P from THAT standard. Guards hand-edits. */
+function chooseStd(gi,sel){
+  const ref=LEGAL_OPTS[gi]&&LEGAL_OPTS[gi][+sel.value];
+  if(!ref){sel.value='';return}
+  const r=rows[gi];
+  if(r._edited&&!confirm('You have edited this recommendation. Redraft it from the selected standard and discard your edits?')){
+    sel.value='';return}
+  r.chosenStd=ref;
+  enrichRow(gi);persist();renderTable();
+  const doc=SnapRefine.vdbDocFor(ref);
+  toast(`Recommendation drafted from ${doc?doc.code:ref}.`,'ok');
+}
+function jumpStd(code){switchTab('kb');const q=document.getElementById('kbq');q.value=code;renderKB()}
+
+/* ══ Enrichment table ══ */
+function renderTable(){
+  renderKPIs();
+  const q=(document.getElementById('q').value||'').toLowerCase(),
+    fs=document.getElementById('fSev').value,ft=document.getElementById('fSt').value;
+  const vis=rows.map((r,gi)=>({r,gi})).filter(({r})=>{
+    if(fs&&r.severity!==fs)return false;
+    if(ft&&(r.status||'Open')!==ft)return false;
+    if(q&&![r.location,r.observation,r.refined,r.parameter,r.legal,r.responsiblePerson].join(' ').toLowerCase().includes(q))return false;
+    return true});
+  document.getElementById('cnt').textContent=`${vis.length} / ${rows.length} shown`;
+  const w=document.getElementById('twrap');
+  if(!vis.length){w.innerHTML=`<div class="empty"><div class="ic">${rows.length?'🔍':'📊'}</div>
+    <h3>${rows.length?'No matches':'No data yet'}</h3>
+    <p>${rows.length?'Adjust the filters.':'Send findings from Stage 2, or add a row to begin.'}</p></div>`;return}
+  let h=`<table><thead><tr><th style="width:36px">#</th><th style="min-width:115px">Location</th>
+    <th style="min-width:140px">Parameter</th><th style="min-width:250px">Observation → Polished Note</th>
+    <th style="min-width:300px">Immediate · Corrective · Preventive</th>
+    <th style="min-width:200px">Legal / Regulatory</th><th style="width:92px">Severity</th>
+    <th style="width:104px">Status</th><th style="width:62px">Photo</th><th style="width:46px"></th></tr></thead><tbody>`;
+  vis.forEach(({r,gi},i)=>{
+    const pSel=PARAMS.map(p=>`<option ${p===r.parameter?'selected':''}>${p}</option>`).join('');
+    const ph=r.photos&&r.photos[0];
+    h+=`<tr>
+      <td style="color:var(--mut);font-family:var(--mono)">${i+1}</td>
+      <td><input type="text" value="${esc(r.location)}" onchange="upd(${gi},'location',this.value)"></td>
+      <td><select onchange="upd(${gi},'parameter',this.value)">${pSel}</select>
+        ${r._std?`<span class="stdchip" onclick="jumpStd('${esc(r._std)}')" title="View this standard in the knowledge base">⚖ ${esc(r._std)}</span>`:''}</td>
+      <td><div class="lbl">Raw (field)</div>
+        <input type="text" value="${esc(r.observation)}" onchange="upd(${gi},'observation',this.value)">
+        <div class="lbl">Polished audit note</div>
+        <textarea onchange="upd(${gi},'refined',this.value)">${esc(r.refined||'')}</textarea>
+        <button class="reroll" onclick="rewordOne(${gi})">🔀 Re-word</button></td>
+      <td><div class="lbl i">Immediate action</div>
+        <textarea onchange="updRec(${gi},'immediate',this.value)">${esc(r.immediate||'')}</textarea>
+        <div class="lbl c">Corrective action</div>
+        <textarea onchange="updRec(${gi},'corrective',this.value)">${esc(r.corrective||'')}</textarea>
+        <div class="lbl p">Preventive action</div>
+        <textarea onchange="updRec(${gi},'preventive',this.value)">${esc(r.preventive||'')}</textarea></td>
+      <td>${legalDD(gi,r)}<textarea onchange="upd(${gi},'legal',this.value)">${esc(r.legal||'')}</textarea></td>
+      <td><select class="sv-${r.severity}" onchange="upd(${gi},'severity',this.value);this.className='sv-'+this.value">
+        ${['Critical','High','Medium','Low'].map(s=>`<option ${s===r.severity?'selected':''}>${s}</option>`).join('')}</select></td>
+      <td><select class="st-${(r.status||'Open').replace(' ','')}" onchange="upd(${gi},'status',this.value);this.className='st-'+this.value.replace(' ','')">
+        ${['Open','In Progress','Resolved'].map(s=>`<option ${s===(r.status||'Open')?'selected':''}>${s}</option>`).join('')}</select>
+        ${r.responsiblePerson?`<div style="font-size:10px;color:var(--mut);margin-top:3px">👤 ${esc(r.responsiblePerson)}</div>`:''}
+        ${r.targetDate?`<div style="font-size:10px;color:var(--mut)">📅 ${esc(r.targetDate)}</div>`:''}</td>
+      <td>${ph?`<img class="thumb" src="${ph}" onclick="openLb(${gi})">`:`<div class="ph-add" onclick="pickPhoto(${gi})">📷</div>`}</td>
+      <td><button class="rowbtn" onclick="delRow(${gi})">🗑</button></td></tr>`});
+  w.innerHTML=h+'</tbody></table>';
+}
+function upd(gi,k,v){rows[gi][k]=v;persist();renderKPIs()}
+function updRec(gi,k,v){rows[gi][k]=v;rows[gi]._edited=true;
+  rows[gi].recommendation='Immediate action: '+(rows[gi].immediate||'')+'\nCorrective action: '+(rows[gi].corrective||'')+'\nPreventive action: '+(rows[gi].preventive||'');
+  persist()}
+function addRow(){rows.push({id:'F'+String(rows.length+1).padStart(3,'0'),location:'',department:'',category:'Other',
+  findingType:'Unsafe Condition',severity:'Medium',observation:'',responsiblePerson:'',targetDate:'',actionRequired:'',
+  status:'Open',photos:[],timestamp:new Date().toISOString(),parameter:'',refined:'',recommendation:'',
+  immediate:'',corrective:'',preventive:'',legal:'',_v:0,likelihood:3,consequence:3});
+  persist();switchTab('table');renderTable()}
+function delRow(gi){if(!confirm('Delete this finding?'))return;rows.splice(gi,1);persist();renderTable()}
+function pickPhoto(gi){photoIdx=gi;document.getElementById('fPhoto').click()}
+function photoPicked(inp){const f=inp.files[0];inp.value='';if(photoIdx<0||!f)return;
+  const rd=new FileReader();rd.onload=()=>{const img=new Image();img.onload=()=>{
+    const M=900,k=Math.min(1,M/Math.max(img.width,img.height)),cv=document.createElement('canvas');
+    cv.width=img.width*k;cv.height=img.height*k;cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+    (rows[photoIdx].photos=rows[photoIdx].photos||[]).push(cv.toDataURL('image/jpeg',.8));
+    persist();renderTable();toast('Photo added.','ok')};img.src=rd.result};rd.readAsDataURL(f)}
+function openLb(gi){const p=rows[gi].photos&&rows[gi].photos[0];if(!p)return;
+  document.getElementById('lbImg').src=p;document.getElementById('lb').classList.add('show')}
+
+/* ══ Standards knowledge explorer (offline VDB + TF-IDF retrieval) ══ */
+function renderKB(){
+  const chips=document.getElementById('kbChips');
+  if(!chips.children.length){
+    ['',...PARAMS].forEach(p=>{const b=document.createElement('button');
+      b.className='kchip'+(p===kbCat?' on':'');b.textContent=p||'All categories';
+      b.onclick=()=>{kbCat=p;document.querySelectorAll('.kchip').forEach(x=>x.classList.remove('on'));
+        b.classList.add('on');renderKB()};chips.appendChild(b)})}
+  const grid=document.getElementById('kbGrid');grid.innerHTML='';
+  if(!window.SNAPAUDIT_VDB){grid.innerHTML='<div class="empty"><div class="ic">⚖</div><h3>VDB not loaded</h3><p>vdb.js is missing next to this file.</p></div>';return}
+  const q=(document.getElementById('kbq').value||'').trim();
+  let list;
+  if(q){list=SnapRefine.searchVDB(q,24).map(x=>({doc:x.doc,score:x.score}))}
+  else{list=SNAPAUDIT_VDB.documents.map(d=>({doc:d,score:0}))}
+  if(kbCat)list=list.filter(x=>x.doc.categories.includes(kbCat));
+  if(!q)list=list.slice(0,30);
+  if(!list.length){grid.innerHTML='<div class="empty"><div class="ic">🔍</div><h3>No standards match</h3><p>Try different words or clear the category filter.</p></div>';return}
+  list.forEach((x,i)=>{const d=x.doc,el=document.createElement('div');
+    el.className='std';el.style.animationDelay=(Math.min(i,12)*45)+'ms';
+    el.innerHTML=`${x.score?`<span class="score">${(x.score*100).toFixed(0)}% match</span>`:''}
+      <div class="code">${esc(d.code)}</div>
+      <div class="ttl">${esc(d.title)}</div>
+      ${d.parts.length?`<div class="parts">${d.parts.map(p=>`<span class="part" title="${esc(p.title)}">${esc(p.part)}</span>`).join('')}</div>`:''}
+      <div class="req">${esc(d.requirement)}</div>
+      <details><summary>EXECUTABLE ACTIONS ▾</summary>
+        <p><b>Immediate:</b> ${esc(d.actions.immediate)}</p>
+        <p><b>Corrective:</b> ${esc(d.actions.corrective)}</p>
+        <p><b>Preventive:</b> ${esc(d.actions.preventive)}</p></details>
+      <div class="meta" style="margin-top:8px">${esc(d.categories.join(' · '))} &nbsp;·&nbsp; triggers: ${esc(d.keywords.filter(k=>k!=='default').slice(0,6).join(', ')||'—')}</div>`;
+    grid.appendChild(el)});
+}
+
+/* ══ Exports ══ */
+function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+function stamp(){return new Date().toISOString().slice(0,10)}
+
+function exportPDF(){
+  if(!rows.length){toast('Nothing to export.','warn');return}
+  const{jsPDF}=window.jspdf;const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'});
+  const W=doc.internal.pageSize.getWidth();
+  doc.setFillColor(15,39,35);doc.rect(0,0,W,210,'F');
+  doc.setTextColor(224,179,74);doc.setFontSize(30);doc.setFont('helvetica','bold');
+  doc.text('SnapAudit',W/2,78,{align:'center'});
+  doc.setTextColor(39,217,139);doc.setFontSize(14);doc.setFont('helvetica','normal');
+  doc.text('HSE WALKAROUND AUDIT — ENRICHED REPORT',W/2,90,{align:'center'});
+  doc.setTextColor(233,243,238);doc.setFontSize(10);
+  const m=meta||{};
+  doc.text([`Site / Project: ${m.site||'—'}`,`Auditor: ${m.auditor||'—'}`,
+    `Audit type: ${m.auditType||'—'}`,`Generated: ${new Date().toLocaleString('en-GB')}`],W/2,108,{align:'center',lineHeightFactor:1.7});
+  const c=s=>rows.filter(r=>r.severity===s).length;
+  doc.text(`Findings: ${rows.length}   ·   Critical ${c('Critical')}   High ${c('High')}   Medium ${c('Medium')}   Low ${c('Low')}`,W/2,140,{align:'center'});
+  doc.addPage();
+  const body=rows.map((r,i)=>[String(i+1),r.location||'',r.parameter||'',r.severity||'',
+    r.refined||r.observation||'',r.immediate||'',r.corrective||'',r.preventive||'',r.legal||'',r.status||'Open']);
+  doc.autoTable({head:[['#','Location','Parameter','Sev','Polished Observation','Immediate Action','Corrective Action','Preventive Action','Legal Reference','Status']],
+    body,styles:{fontSize:6.6,cellPadding:1.6,overflow:'linebreak',valign:'top'},
+    headStyles:{fillColor:[15,39,35],textColor:[224,179,74],fontSize:6.8},
+    alternateRowStyles:{fillColor:[243,248,246]},
+    columnStyles:{0:{cellWidth:7},1:{cellWidth:22},2:{cellWidth:22},3:{cellWidth:12},4:{cellWidth:52},
+      5:{cellWidth:38},6:{cellWidth:42},7:{cellWidth:42},8:{cellWidth:30},9:{cellWidth:13}},
+    didParseCell:d=>{if(d.section==='body'&&d.column.index===3){
+      const cl={Critical:[255,93,93],High:[255,159,67],Medium:[200,160,30],Low:[60,160,100]}[d.cell.raw];
+      if(cl){d.cell.styles.textColor=cl;d.cell.styles.fontStyle='bold'}}}});
+  doc.save(`SnapAudit_Report_${stamp()}.pdf`);toast('PDF exported.','ok');
+}
+
+async function exportExcel(){
+  if(!rows.length){toast('Nothing to export.','warn');return}
+  const wb=new ExcelJS.Workbook();
+  const ws=wb.addWorksheet('Enriched Findings');
+  ws.columns=[{header:'#',width:5},{header:'ID',width:8},{header:'Location',width:18},{header:'Parameter',width:20},
+    {header:'Severity',width:10},{header:'Raw Observation',width:34},{header:'Polished Observation',width:48},
+    {header:'Immediate Action',width:40},{header:'Corrective Action',width:46},{header:'Preventive Action',width:46},
+    {header:'Legal Reference',width:42},{header:'Responsible',width:16},{header:'Target Date',width:12},
+    {header:'Status',width:11},{header:'Captured',width:17}].map(c=>({...c}));
+  ws.getRow(1).font={bold:true,color:{argb:'FFE0B34A'}};
+  ws.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF0F2723'}};
+  const SC={Critical:'FFFF5D5D',High:'FFFF9F43',Medium:'FFB8860B',Low:'FF2E8B57'};
+  rows.forEach((r,i)=>{const row=ws.addRow([i+1,r.id,r.location,r.parameter,r.severity,r.observation,
+    r.refined||'',r.immediate||'',r.corrective||'',r.preventive||'',r.legal||'',r.responsiblePerson||'',
+    r.targetDate||'',r.status||'Open',r.timestamp?new Date(r.timestamp).toLocaleString('en-GB'):'']);
+    row.getCell(5).font={bold:true,color:{argb:SC[r.severity]||'FF000000'}};
+    row.alignment={wrapText:true,vertical:'top'};});
+  const ks=wb.addWorksheet('Standards Cited');
+  ks.columns=[{header:'Code',width:16},{header:'Reference',width:55},{header:'Parts',width:42},
+    {header:'Requirement',width:80},{header:'Categories',width:26}];
+  ks.getRow(1).font={bold:true,color:{argb:'FFE0B34A'}};
+  ks.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF0F2723'}};
+  const cited=new Set();rows.forEach(r=>String(r.legal||'').split(';').forEach(x=>{const t=x.trim();if(t)cited.add(t)}));
+  cited.forEach(ref=>{const d=SnapRefine.vdbDocFor(ref);
+    ks.addRow(d?[d.code,d.reference,d.parts.map(p=>p.part+' — '+p.title).join(' | '),d.requirement,d.categories.join(', ')]
+      :['',ref,'','','']).alignment={wrapText:true,vertical:'top'}});
+  const buf=await wb.xlsx.writeBuffer();
+  dl(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),`SnapAudit_Enriched_${stamp()}.xlsx`);
+  toast('Excel exported (Findings + Standards sheets).','ok');
+}
+
+function exportPPT(){
+  if(!rows.length){toast('Nothing to export.','warn');return}
+  const p=new PptxGenJS();p.defineLayout({name:'W',width:13.33,height:7.5});p.layout='W';
+  const s1=p.addSlide();s1.background={color:'0F2723'};
+  s1.addText('SnapAudit',{x:0,y:2.4,w:'100%',h:1,align:'center',fontSize:48,bold:true,color:'E0B34A'});
+  s1.addText('HSE WALKAROUND AUDIT — ENRICHED FINDINGS',{x:0,y:3.5,w:'100%',h:.5,align:'center',fontSize:16,color:'27D98B'});
+  const m=meta||{};
+  s1.addText(`${m.site||''}   ·   ${m.auditor||''}   ·   ${new Date().toLocaleDateString('en-GB')}`,
+    {x:0,y:4.2,w:'100%',h:.4,align:'center',fontSize:12,color:'E9F3EE'});
+  const c=s=>rows.filter(r=>r.severity===s).length;
+  const s2=p.addSlide();s2.background={color:'0F2723'};
+  s2.addText('Summary',{x:.5,y:.3,w:6,h:.5,fontSize:22,bold:true,color:'E0B34A'});
+  [['TOTAL',rows.length,'27D98B'],['CRITICAL',c('Critical'),'FF5D5D'],['HIGH',c('High'),'FF9F43'],
+   ['MEDIUM',c('Medium'),'FFD166'],['LOW',c('Low'),'6FCF97']].forEach(([l,v,col],i)=>{
+    s2.addText(String(v),{x:.6+i*2.5,y:1.6,w:2.2,h:1,fontSize:44,bold:true,color:col,align:'center'});
+    s2.addText(l,{x:.6+i*2.5,y:2.6,w:2.2,h:.4,fontSize:11,color:'8FB3A6',align:'center'})});
+  rows.forEach((r,i)=>{
+    const s=p.addSlide();s.background={color:'FFFFFF'};
+    s.addShape('rect',{x:0,y:0,w:13.33,h:.85,fill:{color:'0F2723'}});
+    s.addText(`Finding ${i+1} / ${rows.length} — ${r.location||'—'}`,{x:.4,y:.12,w:9,h:.6,fontSize:16,bold:true,color:'E0B34A'});
+    s.addText(r.severity||'—',{x:11.2,y:.18,w:1.8,h:.5,fontSize:14,bold:true,align:'center',color:'FFFFFF',
+      fill:{color:{Critical:'FF5D5D',High:'FF9F43',Medium:'D4A017',Low:'2E8B57'}[r.severity]||'37B8A0'}});
+    const hasPhoto=r.photos&&r.photos[0];const tw=hasPhoto?8.1:12.5;
+    s.addText('POLISHED OBSERVATION',{x:.4,y:1.05,w:tw,h:.3,fontSize:9,bold:true,color:'888888'});
+    s.addText(r.refined||r.observation||'—',{x:.4,y:1.35,w:tw,h:1.25,fontSize:11.5,color:'222222',valign:'top'});
+    s.addText('IMMEDIATE ACTION',{x:.4,y:2.7,w:tw,h:.3,fontSize:9,bold:true,color:'C0392B'});
+    s.addText(r.immediate||'—',{x:.4,y:3.0,w:tw,h:.85,fontSize:10.5,color:'222222',valign:'top'});
+    s.addText('CORRECTIVE ACTION',{x:.4,y:3.9,w:tw,h:.3,fontSize:9,bold:true,color:'B8860B'});
+    s.addText(r.corrective||'—',{x:.4,y:4.2,w:tw,h:.95,fontSize:10.5,color:'222222',valign:'top'});
+    s.addText('PREVENTIVE ACTION',{x:.4,y:5.2,w:tw,h:.3,fontSize:9,bold:true,color:'1E8449'});
+    s.addText(r.preventive||'—',{x:.4,y:5.5,w:tw,h:.95,fontSize:10.5,color:'222222',valign:'top'});
+    s.addText('LEGAL: '+(r.legal||'—'),{x:.4,y:6.55,w:12.5,h:.7,fontSize:8.5,italic:true,color:'555555',valign:'top'});
+    if(hasPhoto)try{s.addImage({data:r.photos[0],x:8.7,y:1.1,w:4.2,h:3.1,sizing:{type:'contain',w:4.2,h:3.1}})}catch{}});
+  p.writeFile({fileName:`SnapAudit_Findings_${stamp()}.pptx`});toast('PowerPoint exported.','ok');
+}
+
+function exportJSON(){
+  const payload={version:'snapaudit-v1',stage:3,meta,exportedAt:new Date().toISOString(),
+    findings:rows.map(r=>({...r}))};
+  dl(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),`SnapAudit_Stage3_${stamp()}.json`);
+  toast('JSON backup exported.','ok');
+}
+
+/* ══ Receive: shell bridge (legacy) + BroadcastChannel + storage events ══ */
+function receivePayload(p){
+  if(!p)return;
+  meta={...meta,...p.meta};
+  rows=(p.findings||[]).map(r=>({...r,status:r.status||'Open',_v:r._v||0,parameter:r.parameter||'',
+    refined:r.refined||'',recommendation:r.recommendation||'',immediate:r.immediate||'',
+    corrective:r.corrective||'',preventive:r.preventive||'',legal:r.legal||'',
+    likelihood:r.likelihood||3,consequence:r.consequence||3}));
+  persist();renderAll();switchTab('dashboard');
+  toast(`Received ${rows.length} finding${rows.length!==1?'s':''}.`,'ok');
+}
+window.addEventListener('message',ev=>{
+  const d=ev.data;if(!d||d.__sa!==true)return;
+  if(d.cmd==='receive')receivePayload(d.payload);
+  else if(d.cmd==='importData')receivePayload(d.payload);
+  else if(d.cmd==='exportPDF')exportPDF();
+  else if(d.cmd==='exportExcel')exportExcel();
+  else if(d.cmd==='exportPPT')exportPPT();
+  else if(d.cmd==='exportJSON')exportJSON();
+});
+try{new BroadcastChannel('snapaudit').onmessage=ev=>{
+  const m=ev.data;if(m&&m.type==='stage2->stage3'&&m.payload)receivePayload(m.payload)}}catch{}
+window.addEventListener('storage',ev=>{ // Stage 2 wrote our store directly while we were open
+  if(ev.key===STORE&&ev.newValue){try{const d=JSON.parse(ev.newValue);
+    if(d&&d.rows){rows=d.rows;meta=d.meta||meta;renderAll();toast('Findings updated from Report Builder.','ok')}}catch{}}});
+
+function renderAll(){renderKPIs();renderTable();
+  if(document.getElementById('panel-dashboard').classList.contains('active'))renderDashboard()}
+load();renderAll();
+
+</script>
+</body>
+</html>
