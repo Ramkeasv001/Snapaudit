@@ -9,6 +9,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <style>
 :root{
   --bg:#0c1f1b; --bg2:#0f2723; --panel:#143229; --panel2:#0e241f; --line:#1f4438; --line2:#2a5547;
@@ -280,6 +281,34 @@ function renderKPIs(){
 /* ── dashboard charts ── */
 const GRID={color:'rgba(143,179,166,.12)'},TICK={color:'#8fb3a6',font:{size:10}};
 Chart.defaults.color='#8fb3a6';Chart.defaults.font.family="'Segoe UI',system-ui,sans-serif";
+const shadowPlugin = {
+  id: 'shadowPlugin',
+  beforeDraw: (chart) => {
+    const ctx = chart.ctx;
+    const type = chart.config.type;
+    ctx.save();
+    if (type === 'bar') {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.4)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetX = 3;
+      ctx.shadowOffsetY = 3;
+    } else if (type === 'doughnut' || type === 'pie') {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetX = 4;
+      ctx.shadowOffsetY = 6;
+    } else if (type === 'line' || type === 'radar') {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.4)';
+      ctx.shadowBlur = 6;
+      ctx.shadowOffsetX = 2;
+      ctx.shadowOffsetY = 2;
+    }
+  },
+  afterDraw: (chart) => {
+    chart.ctx.restore();
+  }
+};
+Chart.register(shadowPlugin);
 function mk(id,cfg){if(charts[id])charts[id].destroy();charts[id]=new Chart(document.getElementById(id),cfg)}
 function counts(fn){const c={};rows.forEach(r=>{const k=fn(r)||'—';c[k]=(c[k]||0)+1});return c}
 function renderDashboard(){
@@ -527,9 +556,10 @@ function exportPDF(){
     doc.text(`Page ${p} of ${n}  ·  ${rows.length} findings  ·  generated ${new Date().toLocaleDateString('en-GB')}`,40,doc.internal.pageSize.getHeight()-18)}
   doc.save('SnapAudit_Stage2.pdf');toast('PDF exported.','ok')}
 
-function exportPPT(){
+async function exportPPT(){
   if(!rows.length){toast('Nothing to export yet.','warn');return}
   if(!window.PptxGenJS){toast('PowerPoint library still loading — try again in a moment.','warn');return}
+  toast('Generating PowerPoint...','ok');
   const pptx=new PptxGenJS();pptx.defineLayout({name:'W',width:13.33,height:7.5});pptx.layout='W';
   const DARK='0C1F1B',GREEN='27D98B',GOLD='E0B34A';
   // title slide
@@ -538,6 +568,22 @@ function exportPPT(){
   s.addText('HSE Audit Report — Findings',{x:0.6,y:3.5,w:12,h:0.6,fontSize:22,color:GOLD});
   s.addText(metaLine(),{x:0.6,y:4.3,w:12,h:0.5,fontSize:14,color:'CCCCCC'});
   s.addText(`${rows.length} findings  ·  ${new Date().toLocaleDateString('en-GB')}`,{x:0.6,y:6.6,w:12,h:0.4,fontSize:12,color:'888888'});
+
+  // dashboard slide
+  if(window.html2canvas){
+    try{
+      const dashEl=document.getElementById('panel-dashboard');
+      const wasHidden=!dashEl.classList.contains('active');
+      if(wasHidden){dashEl.style.display='block';dashEl.style.opacity='1';dashEl.style.position='absolute';dashEl.style.top='0';dashEl.style.zIndex='-1';}
+      const canvas=await html2canvas(dashEl,{backgroundColor:'#0C1F1B',scale:2});
+      if(wasHidden){dashEl.style.display='';dashEl.style.opacity='';dashEl.style.position='';dashEl.style.top='';dashEl.style.zIndex='';}
+      const imgData=canvas.toDataURL('image/png');
+      let ds=pptx.addSlide();ds.background={color:DARK};
+      ds.addText('Dashboard Overview',{x:0.5,y:0.3,w:12,h:0.6,fontSize:24,bold:true,color:GOLD});
+      ds.addImage({data:imgData,x:0.5,y:1.0,w:12.33,h:6.0,sizing:{type:'contain'}});
+    }catch(e){console.warn('Dashboard capture failed:',e)}
+  }
+
   // summary table slide
   let t=pptx.addSlide();t.background={color:'FFFFFF'};
   t.addText('Findings Summary',{x:0.5,y:0.3,w:12,h:0.6,fontSize:24,bold:true,color:DARK});
@@ -570,11 +616,12 @@ function exportPPT(){
     sl.addText(r.observation||'—',{x:0.5,y:2.7,w:12.3,h:1.7,fontSize:12,color:'222222',valign:'top'});
     sl.addText('Action Required',{x:0.5,y:4.5,w:12,h:0.4,fontSize:13,bold:true,color:GOLD});
     sl.addText(r.actionRequired||'—',{x:0.5,y:4.9,w:12.3,h:1.7,fontSize:12,color:'222222',valign:'top'})});
-  pptx.writeFile({fileName:'SnapAudit_Stage2.pptx'}).then(()=>toast('PowerPoint exported.','ok')).catch(e=>toast('PPT failed: '+e.message,'warn'))}
+
+  pptx.writeFile({fileName:`SnapAudit_Stage2_${new Date().getTime()}.pptx`}).then(()=>toast('PowerPoint exported.','ok')).catch(e=>toast('PPT failed: '+e.message,'warn'))}
 
 /* ── handoff to stage 3: direct store write + broadcast + shell bridge ── */
 function sendToStage3(){
-  if(!rows.length){toast('Nothing to send yet.','warn');return}
+  if(!rows.length){toast('No findings to send.','warn');return}
   const p=payload();
   try{ // write straight into Stage 3's store (same-origin localStorage)
     const cur=JSON.parse(localStorage.getItem('snapaudit_s3_v1')||'{}');
