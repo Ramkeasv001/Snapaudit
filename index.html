@@ -284,7 +284,7 @@ document.getElementById('btnTo3').addEventListener('click', async ()=>{
   if(!loaded[1]||!loaded[2]){ toast('Still loading — try again in a moment.',true); return; }
   try{
     const {payload} = await call(fP2,'getPayload', null, 15000);
-    const cnt = (payload && payload.observations) ? payload.observations.length : 0;
+    const cnt = (payload && payload.findings) ? payload.findings.length : 0;
     if(!cnt){ toast('Stage 2 has no observations to send.',true); return; }
     // Fire-and-forget: Stage 3 enriches + renders synchronously (slow with
     // photos on tablets). Don't await its reply or a slow render looks like a

@@ -657,7 +657,7 @@ function receivePayload(p){
   toast(`Received ${rows.length} finding${rows.length!==1?'s':''}.`,'ok');
 }
 window.addEventListener('message',ev=>{
-  const d=ev.data;if(!d||d.__sa!==true)return;
+  const d=ev.data;if(!d||d.__hse!==true)return;
   if(d.cmd==='receive')receivePayload(d.payload);
   else if(d.cmd==='importData')receivePayload(d.payload);
   else if(d.cmd==='exportPDF')exportPDF();

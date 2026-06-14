@@ -630,17 +630,17 @@ function sendToStage3(){
     localStorage.setItem('snapaudit_s3_v1',JSON.stringify({rows:mapped,meta:{...(cur.meta||{}),...p.meta},seed:Date.now()}));
   }catch{}
   try{new BroadcastChannel('snapaudit').postMessage({type:'stage2->stage3',payload:p})}catch{}
-  try{parent.postMessage({__sa:true,cmd:'stage2Done',payload:p},'*')}catch{}
+  try{parent.postMessage({__hse:true,cmd:'stage2Done',payload:p},'*')}catch{}
   toast(`Sent ${rows.length} findings to Enrichment & Export.`,'ok');
 }
 
 /* ── shell bridge (legacy protocol preserved) ── */
 window.addEventListener('message',ev=>{
-  const d=ev.data;if(!d||d.__sa!==true)return;
-  const reply=data=>{try{ev.source.postMessage({__sa:true,reqId:d.reqId,...data},'*')}catch{}};
+  const d=ev.data;if(!d||d.__hse!==true)return;
+  const reply=data=>{try{ev.source.postMessage({__hse:true,reqId:d.reqId,...data},'*')}catch{}};
   if(d.cmd==='receive'){const p=d.payload;if(!p)return;
     meta={...meta,...p.meta};
-    rows=(p.findings||[]).map((r,i)=>normRow(r,i));
+    rows=(p.records||[]).map((r,i)=>normRow(r,i));
     persist();renderAll();switchTab('dashboard');
     toast(`Received ${rows.length} finding${rows.length!==1?'s':''} from Field Capture.`,'ok')}
   else if(d.cmd==='importData')importData(d.payload);
