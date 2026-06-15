@@ -9,6 +9,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="vdb.js"></script>
 <script src="refinement-engine.js"></script>
 <style>
@@ -159,6 +160,7 @@ select.st-Open{color:var(--high)}select.st-InProgress{color:#4fc3f7}select.st-Re
   <h1><span class="g">S</span><span class="c">✓</span> Enrichment &amp; Export</h1>
   <div class="sub">Stage 3 · Refinement · Standards · Reporting</div>
   <div class="spacer"></div>
+  <button class="btn" onclick="clearAllStage3()">✕ Clear All</button>
   <button class="btn gold" id="btnPolish" onclick="polishAll()">✨ Polish All</button>
   <button class="btn" onclick="rewordAll()">🔀 Re-word All</button>
   <button class="btn" onclick="addRow()">＋ Add Row</button>
@@ -300,6 +302,34 @@ function renderKPIs(){
 /* ══ Dashboard ══ */
 const GRID={color:'rgba(143,179,166,.12)'},TICK={color:'#8fb3a6',font:{size:10}};
 Chart.defaults.color='#8fb3a6';Chart.defaults.font.family="'Segoe UI',system-ui,sans-serif";
+const shadowPlugin = {
+  id: 'shadowPlugin',
+  beforeDraw: (chart) => {
+    const ctx = chart.ctx;
+    const type = chart.config.type;
+    ctx.save();
+    if (type === 'bar') {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.4)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetX = 3;
+      ctx.shadowOffsetY = 3;
+    } else if (type === 'doughnut' || type === 'pie') {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetX = 4;
+      ctx.shadowOffsetY = 6;
+    } else if (type === 'line' || type === 'radar') {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.4)';
+      ctx.shadowBlur = 6;
+      ctx.shadowOffsetX = 2;
+      ctx.shadowOffsetY = 2;
+    }
+  },
+  afterDraw: (chart) => {
+    chart.ctx.restore();
+  }
+};
+Chart.register(shadowPlugin);
 function mk(id,cfg){if(charts[id])charts[id].destroy();charts[id]=new Chart(document.getElementById(id),cfg)}
 function counts(fn){const c={};rows.forEach(r=>{const k=fn(r)||'—';c[k]=(c[k]||0)+1});return c}
 const SEVC={Critical:'#ff5d5d',High:'#ff9f43',Medium:'#ffd166',Low:'#6fcf97'};
@@ -556,8 +586,9 @@ async function exportExcel(){
   toast('Excel exported (Findings + Standards sheets).','ok');
 }
 
-function exportPPT(){
+async function exportPPT(){
   if(!rows.length){toast('Nothing to export.','warn');return}
+  toast('Generating PowerPoint...','ok');
   const p=new PptxGenJS();p.defineLayout({name:'W',width:13.33,height:7.5});p.layout='W';
   const s1=p.addSlide();s1.background={color:'0F2723'};
   s1.addText('SnapAudit',{x:0,y:2.4,w:'100%',h:1,align:'center',fontSize:48,bold:true,color:'E0B34A'});
@@ -565,6 +596,22 @@ function exportPPT(){
   const m=meta||{};
   s1.addText(`${m.site||''}   ·   ${m.auditor||''}   ·   ${new Date().toLocaleDateString('en-GB')}`,
     {x:0,y:4.2,w:'100%',h:.4,align:'center',fontSize:12,color:'E9F3EE'});
+
+  // dashboard slide
+  if(window.html2canvas){
+    try{
+      const dashEl=document.getElementById('panel-dashboard');
+      const wasHidden=!dashEl.classList.contains('active');
+      if(wasHidden){dashEl.style.display='block';dashEl.style.opacity='1';dashEl.style.position='absolute';dashEl.style.top='0';dashEl.style.zIndex='-1';}
+      const canvas=await html2canvas(dashEl,{backgroundColor:'#0C1F1B',scale:2});
+      if(wasHidden){dashEl.style.display='';dashEl.style.opacity='';dashEl.style.position='';dashEl.style.top='';dashEl.style.zIndex='';}
+      const imgData=canvas.toDataURL('image/png');
+      let ds=p.addSlide();ds.background={color:'0C1F1B'};
+      ds.addText('Dashboard Overview',{x:0.5,y:0.3,w:12,h:0.6,fontSize:24,bold:true,color:'E0B34A'});
+      ds.addImage({data:imgData,x:0.5,y:1.0,w:12.33,h:6.0,sizing:{type:'contain'}});
+    }catch(e){console.warn('Dashboard capture failed:',e)}
+  }
+
   const c=s=>rows.filter(r=>r.severity===s).length;
   const s2=p.addSlide();s2.background={color:'0F2723'};
   s2.addText('Summary',{x:.5,y:.3,w:6,h:.5,fontSize:22,bold:true,color:'E0B34A'});
@@ -599,6 +646,42 @@ function exportJSON(){
   toast('JSON backup exported.','ok');
 }
 
+function clearAllStage3() {
+  if (rows.length === 0) {
+    toast('Nothing to clear.', 'warn');
+    return;
+  }
+  const modalHTML = `
+    <div id="clear-all-modal-s3" style="position:fixed;inset:0;background:rgba(5,15,12,0.9);display:flex;align-items:center;justify-content:center;z-index:9999;">
+      <div style="background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:24px;width:90%;max-width:400px;text-align:center;">
+        <h3 style="margin:0 0 16px 0;color:var(--ink);">Export Before Clearing?</h3>
+        <p style="color:var(--dim);margin-bottom:20px;font-size:14px;line-height:1.4;">
+          You are about to delete ${rows.length} record(s). Would you like to export them first?
+        </p>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:20px;">
+          <button class="btn" style="border:1px solid var(--line);" onclick="exportPDF(); document.getElementById('clear-all-modal-s3').remove();">Export PDF</button>
+          <button class="btn" style="border:1px solid var(--line);" onclick="exportExcel(); document.getElementById('clear-all-modal-s3').remove();">Export Excel</button>
+          <button class="btn" style="border:1px solid var(--line);" onclick="exportPPT(); document.getElementById('clear-all-modal-s3').remove();">Export PPT</button>
+          <button class="btn" style="border:1px solid var(--line);" onclick="exportJSON(); document.getElementById('clear-all-modal-s3').remove();">Export JSON</button>
+        </div>
+        <div style="display:flex;gap:12px;">
+          <button class="btn" style="flex:1;" onclick="document.getElementById('clear-all-modal-s3').remove();">Cancel</button>
+          <button class="btn" style="flex:1;background:#cc3333;color:#fff;border:none;" onclick="document.getElementById('clear-all-modal-s3').remove(); confirmClearAllStage3();">Proceed to Clear</button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.insertAdjacentHTML('beforeend', modalHTML);
+}
+
+function confirmClearAllStage3() {
+  if(!confirm(`Are you sure you want to clear all ${rows.length} record(s)? This action cannot be undone.`)) return;
+  rows = [];
+  persist();
+  renderAll();
+  toast('All findings cleared.', 'ok');
+}
+
 /* ══ Receive: shell bridge (legacy) + BroadcastChannel + storage events ══ */
 function receivePayload(p){
   if(!p)return;
@@ -611,7 +694,7 @@ function receivePayload(p){
   toast(`Received ${rows.length} finding${rows.length!==1?'s':''}.`,'ok');
 }
 window.addEventListener('message',ev=>{
-  const d=ev.data;if(!d||d.__sa!==true)return;
+  const d=ev.data;if(!d||d.__hse!==true)return;
   if(d.cmd==='receive')receivePayload(d.payload);
   else if(d.cmd==='importData')receivePayload(d.payload);
   else if(d.cmd==='exportPDF')exportPDF();
