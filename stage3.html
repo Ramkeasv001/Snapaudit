@@ -160,6 +160,7 @@ select.st-Open{color:var(--high)}select.st-InProgress{color:#4fc3f7}select.st-Re
   <h1><span class="g">S</span><span class="c">✓</span> Enrichment &amp; Export</h1>
   <div class="sub">Stage 3 · Refinement · Standards · Reporting</div>
   <div class="spacer"></div>
+  <button class="btn" onclick="clearAllStage3()">✕ Clear All</button>
   <button class="btn gold" id="btnPolish" onclick="polishAll()">✨ Polish All</button>
   <button class="btn" onclick="rewordAll()">🔀 Re-word All</button>
   <button class="btn" onclick="addRow()">＋ Add Row</button>
@@ -643,6 +644,42 @@ function exportJSON(){
     findings:rows.map(r=>({...r}))};
   dl(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),`SnapAudit_Stage3_${stamp()}.json`);
   toast('JSON backup exported.','ok');
+}
+
+function clearAllStage3() {
+  if (rows.length === 0) {
+    toast('Nothing to clear.', 'warn');
+    return;
+  }
+  const modalHTML = `
+    <div id="clear-all-modal-s3" style="position:fixed;inset:0;background:rgba(5,15,12,0.9);display:flex;align-items:center;justify-content:center;z-index:9999;">
+      <div style="background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:24px;width:90%;max-width:400px;text-align:center;">
+        <h3 style="margin:0 0 16px 0;color:var(--ink);">Export Before Clearing?</h3>
+        <p style="color:var(--dim);margin-bottom:20px;font-size:14px;line-height:1.4;">
+          You are about to delete ${rows.length} record(s). Would you like to export them first?
+        </p>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:20px;">
+          <button class="btn" style="border:1px solid var(--line);" onclick="exportPDF(); document.getElementById('clear-all-modal-s3').remove();">Export PDF</button>
+          <button class="btn" style="border:1px solid var(--line);" onclick="exportExcel(); document.getElementById('clear-all-modal-s3').remove();">Export Excel</button>
+          <button class="btn" style="border:1px solid var(--line);" onclick="exportPPT(); document.getElementById('clear-all-modal-s3').remove();">Export PPT</button>
+          <button class="btn" style="border:1px solid var(--line);" onclick="exportJSON(); document.getElementById('clear-all-modal-s3').remove();">Export JSON</button>
+        </div>
+        <div style="display:flex;gap:12px;">
+          <button class="btn" style="flex:1;" onclick="document.getElementById('clear-all-modal-s3').remove();">Cancel</button>
+          <button class="btn" style="flex:1;background:#cc3333;color:#fff;border:none;" onclick="document.getElementById('clear-all-modal-s3').remove(); confirmClearAllStage3();">Proceed to Clear</button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.insertAdjacentHTML('beforeend', modalHTML);
+}
+
+function confirmClearAllStage3() {
+  if(!confirm(`Are you sure you want to clear all ${rows.length} record(s)? This action cannot be undone.`)) return;
+  rows = [];
+  persist();
+  renderAll();
+  toast('All findings cleared.', 'ok');
 }
 
 /* ══ Receive: shell bridge (legacy) + BroadcastChannel + storage events ══ */
